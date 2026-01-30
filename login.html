@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('stylesheet'); ?>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+      /* login.html 전용 스타일 */
+      body { display: flex; justify-content: center; align-items: center; height: 100vh; background-color: #F4F7F6; }
+      .login-container { background-color: #FFFFFF; padding: 40px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); text-align: center; width: 340px; }
+      .input-group { margin-bottom: 16px; text-align: left; }
+      .input-group input { width: 100%; padding: 12px; border: 1px solid #EAEAEA; border-radius: 8px; font-size: 1rem; }
+      .btn { width: 100%; padding: 12px 20px; font-size: 1rem; margin-top: 10px; }
+      #error-message { color: #D0021B; margin-top: 16px; height: 20px; font-size: 0.9rem; }
+    </style>
+  </head>
+  <body>
+    <div class="login-container">
+      <h2>통합관리</h2>
+      <form id="login-form">
+        <div class="input-group">
+          <label for="email">이메일</label>
+          <input type="email" id="email" required autocomplete="email"> 
+        </div>
+        <div class="input-group">
+          <label for="password">비밀번호</label>
+          <input type="password" id="password" required autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn btn-primary">로그인</button>
+      </form>
+      <p id="error-message"></p>
+    </div>
+
+    <script>
+      // 1. Code.gs의 doGet에서 전달받은 현재 앱의 URL을 변수로 선언합니다.
+      const APP_URL = '<?= appUrl ?>'; 
+
+      const loginForm = document.getElementById('login-form');
+      const errorMessage = document.getElementById('error-message');
+      const loginBtn = loginForm.querySelector('.btn');
+
+      loginForm.addEventListener('submit', function(e) {
+        e.preventDefault();
+        const email = document.getElementById('email').value.trim(); 
+        const password = document.getElementById('password').value;  
+        // 필수 입력값 검사
+        if (!email || !password) {
+          errorMessage.textContent = '이메일과 비밀번호를 모두 입력하세요.';
+          loginBtn.disabled = false;
+          loginBtn.textContent = '로그인';
+          return; 
+        }
+
+        // UX: 버튼 비활성화
+        loginBtn.disabled = true;
+        loginBtn.textContent = '로그인 중...';
+        errorMessage.textContent = ''; 
+
+        // 2. 서버의 verifyUser 함수 호출
+        google.script.run
+          .withSuccessHandler(function(res) {
+          if (res.success) {
+            errorMessage.textContent = '로그인 성공! 시스템에 접속합니다.';
+  
+            // 3. [핵심 수정] 보안 오류를 회피하기 위해 window.top.location.replace()로 즉시 이동
+            window.top.location.replace(res.redirectUrl || APP_URL); 
+          } else {
+            errorMessage.textContent = res.message || '로그인 실패. 다시 확인해주세요.';
+            loginBtn.disabled = false;
+            loginBtn.textContent = '로그인';
+          }
+        })
+        .withFailureHandler(function(error) {
+          errorMessage.textContent = '서버 통신 오류 발생: ' + error.message;
+          loginBtn.disabled = false;
+          loginBtn.textContent = '로그인';
+        })
+        .verifyUser(email, password); 
+      });
+    </script>
+  </body>
+</html>

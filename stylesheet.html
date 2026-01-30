@@ -1,0 +1,372 @@
+<style>
+  /* ✨ [추가] 모든 요소의 크기 계산 방식을 통일하여 여백 문제를 해결합니다. */
+  * {
+    box-sizing: border-box;
+  }
+
+  /* --- 1. 기본 설정 및 변수 --- */
+  :root {
+    --primary-color: #4A90E2;
+    --background-color: #F4F7F6;
+    --text-color: #333;
+    --light-gray: #EAEAEA;
+    --dark-gray: #888;
+    --white: #FFFFFF;
+    --danger: #D0021B;
+    --font-family: 'Noto Sans KR', sans-serif;
+  }
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap');
+  
+  body {
+    margin: 0;
+    font-family: var(--font-family);
+    background-color: var(--background-color);
+    color: var(--text-color);
+    font-size: 14px;
+  }
+
+  /* --- 2. 레이아웃 (현재 구조에 맞게 재구성) --- */
+  .container { display: flex; height: 100vh; }
+  .sidebar {
+    width: 240px;
+    background-color: var(--primary-color);
+    color: var(--white);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+  .sidebar-header {
+    padding: 20px;
+    font-size: 1.2em;
+    font-weight: 600;
+    text-align: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+  }
+  .sidebar-menu { list-style: none; padding: 10px 0; margin: 0; }
+  .sidebar-menu li {
+    padding: 12px 20px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+    font-weight: 500;
+  }
+  .sidebar-menu li:hover { background-color: rgba(255, 255, 255, 0.1); }
+  .sidebar-menu li.active { background-color: rgba(255, 255, 255, 0.2); }
+  .sidebar-footer {
+    margin-top: auto;
+    padding: 20px;
+    text-align: center;
+    font-size: 0.9em;
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
+  }
+  .sidebar-footer a { color: var(--white); text-decoration: none; }
+  .sidebar-footer a:hover { text-decoration: underline; }
+
+  .main-content { flex-grow: 1; padding: 24px 32px; overflow-y: auto; }
+  #content-area {
+    background-color: var(--white);
+    padding: 24px;
+    border-radius: 12px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+  }
+  h2 { font-size: 1.2rem; color: var(--primary-color); margin-top: 0; padding-bottom: 15px; border-bottom: 1px solid var(--light-gray); }
+
+  /* --- 3. 공용 컴포넌트 --- */
+  .form-grid {
+    display: grid;
+    /* ✨ [수정] 데스크톱에서는 라벨(150px)과 입력란(나머지 전체)으로 구성 */
+    grid-template-columns: 150px 1fr;
+    gap: 16px 20px;
+    align-items: center;
+  }
+  label { font-weight: 500; color: var(--dark-gray); }
+  input, select, textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--light-gray);
+    border-radius: 8px;
+    font-size: 1rem;
+    font-family: var(--font-family);
+    transition: all 0.3s;
+  }
+  input:focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 3px rgba(74, 144, 226, 0.2);
+  }
+  input[disabled] { background-color: #f8f9fa; }
+
+  .btn {
+    padding: 10px 18px;
+    border: none;
+    border-radius: 8px;
+    font-size: 1rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.3s;
+  }
+  .btn:disabled { cursor: not-allowed; opacity: 0.6; }
+  
+  .btn.btn-primary { background-color: var(--primary-color); color: var(--white); }
+  .btn.btn-primary:hover:not(:disabled) { background-color: #357ABD; }
+  
+  .btn.btn-secondary { background-color: #e9ecef; color: var(--text-color); }
+  .btn.btn-secondary:hover:not(:disabled) { background-color: #ced4da; }
+  
+  .form-actions { grid-column: 1 / -1; text-align: right; margin-top: 20px; }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+  th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid var(--light-gray); }
+  thead th { background-color: #F8F9FA; font-weight: 500; }
+  tbody tr:hover { background-color: #e9f2fd; }
+  
+  /* --- 4. 개별 컴포넌트 --- */
+  .status-badge { padding: 3px 8px; border-radius: 12px; color: white; font-size: 0.8em; }
+  .status-요청 { background-color: var(--primary-color); }
+  .status-주문완료 { background-color: #27ae60; }
+  .status-반려 { background-color: var(--danger); }
+
+  .edit-btn { cursor: pointer; color: var(--primary-color); font-size: 1.2em; }
+  .delete-btn { cursor: pointer; color: var(--danger); font-size: 1.2em; }
+
+  /* --- 5. 로딩 인디케이터 --- */
+  #loader { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(255, 255, 255, 0.7); display: none; justify-content: center; align-items: center; z-index: 9999; }
+  .spinner { border: 8px solid var(--light-gray); border-top: 8px solid var(--primary-color); border-radius: 50%; width: 60px; height: 60px; animation: spin 1s linear infinite; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+  /* ✨ [추가] 입력란 + 단위 표시 스타일 */
+  .input-with-unit {
+    display: flex;
+    align-items: center;
+  }
+  .input-with-unit input {
+    flex-grow: 1;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    border-right: none;
+  }
+  .input-with-unit span {
+    padding: 10px 12px;
+    background-color: #f8f9fa; /* thead th 배경색과 동일 */
+    border: 1px solid var(--light-gray);
+    border-top-right-radius: 8px;
+    border-bottom-right-radius: 8px;
+    font-weight: 500;
+    color: var(--dark-gray);
+    white-space: nowrap;
+  }
+
+  /* --- 6. 모달 및 폼 그룹 스타일 (My Info Modal 전용) --- */
+
+  /* 모달 오버레이: 화면 전체를 덮고 중앙 정렬 */
+  .modal-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-color: rgba(0, 0, 0, 0.6); /* 어두운 배경 */
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      z-index: 9990; /* 로딩 스피너보다 낮게 */
+  }
+
+  /* 모달 콘텐츠: 흰 배경, 둥근 모서리 */
+  .modal-content {
+      background-color: var(--white);
+      padding: 30px;
+      border-radius: 10px;
+      box-shadow: 0 5px 25px rgba(0, 0, 0, 0.3);
+      width: 90%;
+      max-width: 450px;
+      transform: scale(1.0); /* 초기 상태 */
+  }
+
+  /* 모달 헤더: 제목과 닫기 버튼 분리 */
+  .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--light-gray);
+      padding-bottom: 15px;
+      margin-bottom: 20px;
+  }
+
+  .modal-header h3 {
+      margin: 0;
+      color: var(--primary-color);
+      font-size: 1.3rem;
+  }
+
+  .close-btn {
+      font-size: 1.8rem;
+      cursor: pointer;
+      color: var(--dark-gray);
+      background: none;
+      border: none;
+  }
+
+  /* 폼 그룹 스타일 (기존 폼 스타일 재정의) */
+  #password-change-form .form-group, 
+  #email-change-form .form-group {
+      margin-bottom: 15px;
+  }
+
+  /* 입력 필드 레이블 스타일 */
+  #password-change-form label,
+  #email-change-form label {
+      display: block;
+      font-weight: 500;
+      margin-bottom: 5px;
+      color: var(--text-color);
+  }
+
+  /* 입력 필드 스타일 */
+  .modal-content input {
+      padding: 10px;
+      border: 1px solid var(--light-gray);
+      border-radius: 4px;
+      width: 100%;
+      font-size: 1rem;
+  }
+
+  /* 버튼 스타일 (기존 .btn-primary, .btn-sm 재활용) */
+  .modal-content .text-right {
+      text-align: right;
+  }
+
+  .modal-content .btn-primary {
+      /* 기본 .btn-primary 스타일 사용 */
+      padding: 8px 15px;
+  }
+
+  /* --- ✨ 6. [신규] 반응형 레이아웃을 위한 미디어 쿼리 --- */
+  /* 화면 가로 크기가 768px 이하일 때 (모바일/태블릿 세로 모드) 아래 스타일을 적용합니다. */
+  /* --- ✨ 6. [업그레이드] 반응형 레이아웃 (슬라이드 메뉴 적용) --- */
+
+  /* ✨ [수정] 데스크톱에서는 모바일용 헤더와 버튼들을 항상 숨깁니다. */
+  /* ✨ 데스크톱에서는 모바일용 헤더와 버튼들을 항상 숨깁니다. */
+  /* ✨ 먼저, 데스크톱에서는 모바일용 요소들을 항상 숨깁니다. */
+  .mobile-header,
+  #menu-toggle-btn,
+  #menu-close-btn {
+    display: none;
+  }
+
+  /* ✨ 그 다음에, 모바일 크기일 때의 스타일을 정의합니다. */
+  /* 이렇게 하면 모바일에서는 이 규칙이 데스크톱 규칙을 덮어쓰게 됩니다. */
+
+  /* 화면 가로 크기가 768px 이하일 때 (모바일/태블릿 세로 모드) 아래 스타일을 적용합니다. */
+  @media (max-width: 768px) {
+    /* --- 모바일 헤더 --- */
+    .mobile-header {
+      display: flex; /* ✨ 모바일에서 헤더를 보이게 함 */
+      justify-content: space-between;
+      align-items: center;
+      background-color: var(--white);
+      padding: 0 15px;
+      height: 60px;
+      border-bottom: 1px solid var(--light-gray);
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      z-index: 1100;
+    }
+    #mobile-user-controls {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+    }
+    #mobile-user-controls span { font-weight: 500; }
+    #mobile-user-controls a { text-decoration: none; color: var(--text-color); }
+
+    /* --- 햄버거/닫기 버튼 --- */
+    #menu-toggle-btn {
+      display: block; /* ✨ 모바일에서 햄버거 버튼을 보이게 함 */
+      font-size: 1.5rem;
+      padding: 5px 12px;
+      background: none;
+      border: none;
+      cursor: pointer;
+      color: var(--text-color);
+    }
+    #menu-close-btn {
+      display: block; /* ✨ 모바일에서 닫기 버튼을 보이게 함 */
+      position: absolute;
+      top: 10px;
+      right: 15px;
+      font-size: 2rem;
+      background: none;
+      border: none;
+      color: var(--white);
+      cursor: pointer;
+    }
+
+    /* --- 슬라이드 사이드바 --- */
+    .sidebar {
+      position: fixed;
+      left: 0; top: 0; height: 100%;
+      z-index: 1200;
+      width: 280px;
+      transform: translateX(-100%); /* 기본 상태: 숨김 */
+      transition: transform 0.3s ease-in-out;
+    }
+    .sidebar.sidebar-open {
+      transform: translateX(0); /* 열렸을 때: 보임 */
+    }
+    .sidebar-footer { display: none; }
+    
+    /* --- 메인 콘텐츠 영역 --- */
+    .main-content {
+      padding: 15px;
+      margin-top: 60px; /* 고정된 헤더 높이만큼 밀어내기 */
+    }
+    #content-area { padding: 15px; }
+    .form-grid { grid-template-columns: 1fr; gap: 10px; }
+  }
+
+  /* ✨ [신규 추가] Modal (팝업창) 스타일 */
+  .modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 2000;
+  }
+  .modal-content {
+    background-color: var(--white);
+    padding: 20px;
+    border-radius: 12px;
+    width: 90%;
+    max-width: 500px;
+    box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+  }
+  .modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--light-gray);
+    padding-bottom: 15px;
+    margin-bottom: 20px;
+  }
+  .modal-header h2 {
+    border-bottom: none;
+    padding-bottom: 0;
+    margin: 0;
+  }
+  .close-btn {
+    font-size: 1.8rem;
+    font-weight: bold;
+    color: #aaa;
+    background: none;
+    border: none;
+    cursor: pointer;
+  }  
+
+</style>
