@@ -530,12 +530,9 @@ function updateUserPassword(currentPassword, newPassword) {
 
 
 /**
- * 통합 캘린더 이벤트 데이터 수집 함수
- * 1. 구매요청 (납기요청일)
- * 2. 구매발주 (납기예정일)
- * 3. 주문관리 (요청납기일)
- * 4. [신규] 수입관리 (선적일/도착예정일) - tbl_수입마스터
- * 5. [신규] 수출관리 (ETD/출항일) - tbl_수출
+ * 통합 캘린더 이벤트 및 기한경과 알림 데이터 수집 함수
+ * ✨ [개선] 구매: 담당자/요청자 직접 표시
+ * ✨ [개선] 주문: '담당자이메일'로 'tbl_사용자' 시트 참조하여 이름 표시
  */
 function getCentralizedCalendarEvents() {
   const today = new Date();
@@ -545,8 +542,33 @@ function getCentralizedCalendarEvents() {
   const alerts = [];
 
   // =======================================================
-  // 1-A. 구매 요청 단계 (아직 발주 안 된 건들)
-  // -> 대상: tbl_구매요청 / 기준: 납기요청일
+  // 🌟 [사전 준비] 사용자 이메일 -> 이름 매핑 데이터 만들기
+  // 매번 검색하면 느려지므로, 처음에 한 번만 읽어서 객체(Map)에 저장합니다.
+  // =======================================================
+  const userMap = {};
+  try {
+      // MASTER_SHEET_ID와 SHEETS.USER 상수는 기존 코드 상단에 선언되어 있음
+      const userSheet = SpreadsheetApp.openById(MASTER_SHEET_ID).getSheetByName("tbl_사용자");
+      if (userSheet) {
+          const userData = userSheet.getDataRange().getValues();
+          const userHeaders = userData.shift(); // 헤더 분리
+          const emailIdx = userHeaders.indexOf('이메일');
+          const nameIdx = userHeaders.indexOf('이름');
+          
+          if (emailIdx > -1 && nameIdx > -1) {
+              userData.forEach(row => {
+                  const email = String(row[emailIdx] || '').trim().toLowerCase();
+                  const name = String(row[nameIdx] || '').trim();
+                  if (email) {
+                      userMap[email] = name;
+                  }
+              });
+          }
+      }
+  } catch (e) { Logger.log(`[USER MAP ERROR] 사용자 정보 로드 실패: ${e.message}`); }
+
+  // =======================================================
+  // 1-A. 구매 요청 단계
   // =======================================================
   try {
       const purchaseSs = SpreadsheetApp.openById(DATA_SHEET_ID);
@@ -554,33 +576,32 @@ function getCentralizedCalendarEvents() {
       
       if (reqSheet) {
         const data = reqSheet.getDataRange().getValues();
-        const headers = data.shift(); // 헤더 제거
+        const headers = data.shift();
+        
+        let reqIdx = headers.indexOf('요청자');
+        if (reqIdx === -1) reqIdx = headers.indexOf('담당자');
+
         const indices = { 
             date: headers.indexOf('납기요청일'), 
             item: headers.indexOf('품목명'), 
-            status: headers.indexOf('상태')
+            status: headers.indexOf('상태'),
+            requester: reqIdx
         };
 
         if (indices.date > -1) {
           data.forEach(row => {
               const reqDate = new Date(row[indices.date]);
               const status = String(row[indices.status]);
-              const title = `[구매요청] ${row[indices.item]}`;
+              
+              const requesterName = (indices.requester > -1 && row[indices.requester]) ? String(row[indices.requester]) : '미상';
+              const title = `[구매요청] ${row[indices.item]} / 👤${requesterName}`;
               
               if (isNaN(reqDate.getTime())) return;
 
               if (status === '요청') {
                   const isOverdue = reqDate.getTime() < today.getTime();
-                  
-                  events.push({
-                      title: title,
-                      start: Utilities.formatDate(reqDate, 'GMT+9', 'yyyy-MM-dd'),
-                      color: isOverdue ? '#dc3545' : '#007bff' 
-                  });
-
-                  if (isOverdue) {
-                      alerts.push({ type: '구매요청', date: Utilities.formatDate(reqDate, 'GMT+9', 'yyyy-MM-dd'), title: title, status: status });
-                  }
+                  events.push({ title: title, start: Utilities.formatDate(reqDate, 'GMT+9', 'yyyy-MM-dd'), color: isOverdue ? '#dc3545' : '#007bff' });
+                  if (isOverdue) alerts.push({ type: '구매요청', date: Utilities.formatDate(reqDate, 'GMT+9', 'yyyy-MM-dd'), title: title, status: status });
               }
           });
         }
@@ -588,8 +609,7 @@ function getCentralizedCalendarEvents() {
   } catch (e) { Logger.log(`[CALENDAR] 구매 요청 로드 실패: ${e.message}`); }
 
   // =======================================================
-  // 1-B. 구매 발주(확정) 단계 (발주 나간 건들)
-  // -> 대상: tbl_구매확정 / 기준: 납기예정일
+  // 1-B. 구매 발주(확정) 단계
   // =======================================================
   try {
       const purchaseSs = SpreadsheetApp.openById(DATA_SHEET_ID);
@@ -597,45 +617,35 @@ function getCentralizedCalendarEvents() {
       if (orderSheet) {
           const data = orderSheet.getDataRange().getValues();
           const headers = data.shift();
+          
+          let managerIdx = headers.indexOf('담당자');
+          if (managerIdx === -1) managerIdx = headers.indexOf('발주자');
+          if (managerIdx === -1) managerIdx = headers.indexOf('요청자');
+
           const idx = {
               date: headers.indexOf('납기예정일'),
               item: headers.indexOf('품목명'),
               vendor: headers.indexOf('거래처명'),
-              status: headers.indexOf('상태')
+              status: headers.indexOf('상태'),
+              manager: managerIdx
           };
 
           if (idx.date > -1) {
             data.forEach(row => {
                 const delivDate = new Date(row[idx.date]);
                 const status = String(row[idx.status]);
-                const title = `[구매발주] ${row[idx.item]}`;
+                
+                const managerName = (idx.manager > -1 && row[idx.manager]) ? String(row[idx.manager]) : '미상';
+                const title = `[구매발주] ${row[idx.item]} / 👤${managerName}`;
 
                 if (isNaN(delivDate.getTime())) return;
 
-                const isCompleted = (
-                    status === '입고완료' || 
-                    status === '자산취득완료' || 
-                    status === '취소' || 
-                    status === '종결'
-                );
+                const isCompleted = (status === '입고완료' || status === '자산취득완료' || status === '취소' || status === '종결');
                 
                 if (!isCompleted) {
                     const isOverdue = delivDate.getTime() < today.getTime();
-                    
-                    events.push({
-                        title: `${title} (${status})`,
-                        start: Utilities.formatDate(delivDate, 'GMT+9', 'yyyy-MM-dd'),
-                        color: isOverdue ? '#dc3545' : '#17a2b8' 
-                    });
-
-                    if (isOverdue) {
-                        alerts.push({ 
-                            type: '구매발주', 
-                            date: Utilities.formatDate(delivDate, 'GMT+9', 'yyyy-MM-dd'), 
-                            title: title, 
-                            status: status 
-                        });
-                    }
+                    events.push({ title: `${title} (${status})`, start: Utilities.formatDate(delivDate, 'GMT+9', 'yyyy-MM-dd'), color: isOverdue ? '#dc3545' : '#17a2b8' });
+                    if (isOverdue) alerts.push({ type: '구매발주', date: Utilities.formatDate(delivDate, 'GMT+9', 'yyyy-MM-dd'), title: title, status: status });
                 }
             });
           }
@@ -644,7 +654,7 @@ function getCentralizedCalendarEvents() {
 
   // =======================================================
   // 2. 주문/출하 관리 (납기 준수 여부)
-  // -> 대상: tbl_주문마스터 / 기준: 요청납기일
+  // ✨ [개선] '담당자이메일'을 읽어 userMap에서 이름 검색
   // =======================================================
   try {
       const shipmentSs = SpreadsheetApp.openById(DATA_SHEET_ID);
@@ -653,13 +663,14 @@ function getCentralizedCalendarEvents() {
       if (shipSheet) {
           const data = shipSheet.getDataRange().getValues();
           const headers = data.shift();
+
           const indices = { 
               id: headers.indexOf('주문ID'),
               date: headers.indexOf('요청납기일'),
-              status: headers.indexOf('주문상태') // 혹은 '진행상태' 확인 필요
+              status: headers.indexOf('주문상태'), 
+              email: headers.indexOf('담당자이메일') // ✨ 필드명 변경 적용
           };
 
-          // '주문상태' 컬럼이 없으면 '진행상태'로 재시도
           if (indices.status === -1) indices.status = headers.indexOf('진행상태');
 
           if (indices.date > -1) {
@@ -667,26 +678,31 @@ function getCentralizedCalendarEvents() {
                 const reqDate = new Date(row[indices.date]);
                 const status = String(row[indices.status]);
                 const orderId = String(row[indices.id]);
-                const title = `[주문] ${orderId}`;
+                
+                // ✨ [개선] 이메일로 이름 찾기 로직
+                let managerName = '미상';
+                if (indices.email > -1 && row[indices.email]) {
+                    const rawEmail = String(row[indices.email]).trim();
+                    const lowerEmail = rawEmail.toLowerCase();
+                    
+                    if (userMap[lowerEmail]) {
+                        managerName = userMap[lowerEmail]; // 매핑된 이름 사용
+                    } else {
+                        managerName = rawEmail.split('@')[0]; // 이름이 없으면 이메일 아이디라도 표시
+                    }
+                }
+
+                const title = `[주문] ${orderId} / 👤${managerName}`;
                 
                 if (isNaN(reqDate.getTime())) return;
 
                 const isCompleted = status.includes('완료') || status.includes('취소') || status === '전체출하';
                 const isOverdue = reqDate.getTime() < today.getTime() && !isCompleted;
                 
-                events.push({
-                    title: title + ` (${status})`,
-                    start: Utilities.formatDate(reqDate, 'GMT+9', 'yyyy-MM-dd'),
-                    color: isCompleted ? '#28a745' : (isOverdue ? '#dc3545' : '#ffc107') 
-                });
+                events.push({ title: title + ` (${status})`, start: Utilities.formatDate(reqDate, 'GMT+9', 'yyyy-MM-dd'), color: isCompleted ? '#28a745' : (isOverdue ? '#dc3545' : '#ffc107') });
 
                 if (isOverdue) {
-                    alerts.push({
-                        type: '고객주문',
-                        date: Utilities.formatDate(reqDate, 'GMT+9', 'yyyy-MM-dd'),
-                        title: title,
-                        status: status
-                    });
+                    alerts.push({ type: '고객주문', date: Utilities.formatDate(reqDate, 'GMT+9', 'yyyy-MM-dd'), title: title, status: status });
                 }
             });
           }
@@ -694,12 +710,11 @@ function getCentralizedCalendarEvents() {
   } catch (e) { Logger.log(`[CALENDAR] 주문 데이터 로드 실패: ${e.message}`); }
   
   // =======================================================
-  // 3. [신규] 수입 관리 일정 (선적/입항)
-  // -> 대상: tbl_수입마스터 (스키마 Table 8) / 기준: 선적일(ETD), 도착예정일(ETA)
+  // 3. 수입 관리 일정 (선적/입항)
   // =======================================================
   try {
       const importSs = SpreadsheetApp.openById(DATA_SHEET_ID);
-      const importSheet = importSs.getSheetByName("tbl_수입마스터"); // 스키마 기준 테이블명
+      const importSheet = importSs.getSheetByName("tbl_수입마스터"); 
 
       if (importSheet) {
           const data = importSheet.getDataRange().getValues();
@@ -707,41 +722,27 @@ function getCentralizedCalendarEvents() {
           
           const idx = {
               blNo: headers.indexOf('B/L번호'),
-              etd: headers.indexOf('선적일'),     // 스키마 기준: 선적일
-              eta: headers.indexOf('도착예정일'), // 스키마 기준: 도착예정일
+              etd: headers.indexOf('선적일'), 
+              eta: headers.indexOf('도착예정일'), 
               status: headers.indexOf('진행상태'),
-              // 편의상 거래처명 컬럼이 있다면 사용, 없으면 B/L번호만 표시
               vendor: headers.indexOf('거래처명') 
           };
 
           if (idx.blNo > -1) {
               data.forEach(row => {
                   const status = String(row[idx.status]);
-                  // 종결되거나 취소된 수입 건은 캘린더에서 제외 (필요 시 주석 해제하여 포함 가능)
                   if (status === '종결' || status === 'Cancel') return;
 
                   const blNo = row[idx.blNo];
-                  const vendorName = (idx.vendor > -1) ? row[idx.vendor] : blNo; // 거래처명 없으면 BL번호 사용
+                  const vendorName = (idx.vendor > -1) ? row[idx.vendor] : blNo; 
                   const titleLabel = (idx.vendor > -1) ? vendorName : `B/L ${blNo}`;
 
-                  // 3-A. 선적일 (ETD) 이벤트 - 배가 출발함
                   if (idx.etd > -1 && row[idx.etd] instanceof Date) {
-                      events.push({
-                          title: `🚢 [수입선적] ${titleLabel}`,
-                          start: Utilities.formatDate(row[idx.etd], 'GMT+9', 'yyyy-MM-dd'),
-                          color: '#6f42c1', // 보라색 (출발)
-                          textColor: '#ffffff'
-                      });
+                      events.push({ title: `🚢 [수입선적] ${titleLabel}`, start: Utilities.formatDate(row[idx.etd], 'GMT+9', 'yyyy-MM-dd'), color: '#6f42c1', textColor: '#ffffff' });
                   }
 
-                  // 3-B. 도착예정일 (ETA) 이벤트 - 배가 들어옴
                   if (idx.eta > -1 && row[idx.eta] instanceof Date) {
-                      events.push({
-                          title: `⚓ [수입입항] ${titleLabel}`,
-                          start: Utilities.formatDate(row[idx.eta], 'GMT+9', 'yyyy-MM-dd'),
-                          color: '#4a148c', // 짙은 보라색 (도착)
-                          textColor: '#ffffff'
-                      });
+                      events.push({ title: `⚓ [수입입항] ${titleLabel}`, start: Utilities.formatDate(row[idx.eta], 'GMT+9', 'yyyy-MM-dd'), color: '#4a148c', textColor: '#ffffff' });
                   }
               });
           }
@@ -749,12 +750,10 @@ function getCentralizedCalendarEvents() {
   } catch (e) { Logger.log(`[CALENDAR] 수입 관리 로드 실패: ${e.message}`); }
 
   // =======================================================
-  // 4. [신규] 수출 관리 일정 (출항)
-  // -> 대상: tbl_수출 (또는 tbl_주문마스터의 확장) / 기준: ETD
+  // 4. 수출 관리 일정 (출항)
   // =======================================================
   try {
       const exportSs = SpreadsheetApp.openById(DATA_SHEET_ID);
-      // 'tbl_수출' 시트를 우선 찾고, 없으면 'tbl_출하' 등 대체 시트 고려 가능
       const exportSheet = exportSs.getSheetByName("tbl_수출"); 
 
       if (exportSheet) {
@@ -764,7 +763,7 @@ function getCentralizedCalendarEvents() {
           const idx = {
               orderId: headers.indexOf('주문ID'),
               vendor: headers.indexOf('거래처명'),
-              etd: headers.indexOf('ETD'), // 출항일
+              etd: headers.indexOf('ETD'), 
               status: headers.indexOf('진행상태')
           };
 
@@ -777,12 +776,7 @@ function getCentralizedCalendarEvents() {
                   const vendor = (idx.vendor > -1) ? row[idx.vendor] : row[idx.orderId];
                   
                   if (!isNaN(etdDate.getTime())) {
-                      events.push({
-                          title: `🛫 [수출선적] ${vendor}`,
-                          start: Utilities.formatDate(etdDate, 'GMT+9', 'yyyy-MM-dd'),
-                          color: '#fd7e14', // 주황색 (수출)
-                          textColor: '#ffffff'
-                      });
+                      events.push({ title: `🛫 [수출선적] ${vendor}`, start: Utilities.formatDate(etdDate, 'GMT+9', 'yyyy-MM-dd'), color: '#fd7e14', textColor: '#ffffff' });
                   }
               });
           }
