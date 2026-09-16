@@ -925,3 +925,4 @@ function isMonthClosed(dateToCheck) {
     return true; // 안전을 위해 오류 나면 일단 막음
   }
 }
+//github 최신 업로드 상태 확인을 위한 추가 구문 //
