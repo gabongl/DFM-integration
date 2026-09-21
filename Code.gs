@@ -926,3 +926,4 @@ function isMonthClosed(dateToCheck) {
   }
 }
 //github 최신 업로드 상태 확인을 위한 추가 구문 //
+//pc 변경에 따른 github assistant 적용 확인//
